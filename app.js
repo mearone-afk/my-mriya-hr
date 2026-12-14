@@ -18,7 +18,52 @@ if(!role){tab=0;book=day=undefined;focusLabel=''}
 if(op==='finish')day=s.day
 if(op==='login')tab=0
 render()
+if(op==='review'||op==='submit'){
+ tab=0;render();document.querySelector('#queue')?.scrollIntoView()
+}
+if(op==='feedback'){tab=0;render();document.querySelector('#feedback')?.scrollIntoView()}
 }catch(e){alert('Не удалось загрузить данные. Обновите страницу.')}finally{busy=false}
+}
+const feedbackFields=['Что получилось','Что требует внимания','Повторить','Рекомендации']
+function summaryForm(day){
+ const saved=s.feedback[day]||''
+ const lines=saved.split('\n'),parts=feedbackFields.map(()=>[])
+ let index=0
+ for(const line of lines){
+   const n=feedbackFields.findIndex(k=>line.startsWith(k+' — '))
+   if(n>=0)index=n
+   parts[index].push(n<0?line:line.slice(feedbackFields[index].length+3))
+ }
+ return '<form data-op="feedback" data-i="">'+feedbackFields.map((k,i)=>'<label>'+k+'<textarea maxlength="1400" placeholder="Необязательно">'+esc(parts[i].join('\n'))+'</textarea></label>').join('')+'<button>Отправить стажёру</button></form>'
+}
+function queue(staff){
+ if(s.day>=14)return ''
+ const items=c.plan[s.day].items.concat(s.extra.filter(x=>x.day===s.day))
+ const reviewed=items.filter(x=>s.tasks[x.id]?.status==='done').length
+ const state=x=>s.tasks[x.id]?.status
+ const order=staff?['pending','redo']:['redo','pending']
+ const list=order.flatMap(k=>items.filter(x=>state(x)===k))
+ const next=items.find(x=>!state(x))
+ let out='<section id="queue"><div class="row"><h2>'+(staff?'Проверка практики':'Задачи смены')+'</h2><small>Подтверждено '+reviewed+' из '+items.length+'</small></div>'
+ if(!s.started)return out+'<article>Смена ещё не начата. '+(staff?'Здесь появятся работы стажёра.':btn('day','Открыть смену',s.day))+'</article></section>'
+ if(!staff&&next)list.push(next)
+ for(const x of list){
+   const t=s.tasks[x.id]||{}
+   const sent=state(x)==='pending'
+   const latest=staff?s.history.findLast(h=>h.id===x.id&&h.op==='submit'):null
+   out+='<article class="work '+(state(x)||'')+'"><div class="row"><small>'+(status[t.status]||'Дальше по плану')+'</small><small>'+esc(latest?dt(latest.time):'')+'</small></div><h3>'+esc(x.title)+'</h3><p>'+esc(x.task)+'</p>'
+   if(t.note)out+='<p class="quote">Стажёр · '+esc(t.note)+'</p>'
+   if(t.comment)out+='<p class="quote">Наставник · '+esc(t.comment)+'</p>'
+   out+=btn('jump',staff&&sent?'Проверить →':!staff&&!sent?'К выполнению →':'Открыть задание',x.id,staff===sent?'':'alt')+'</article>'
+ }
+ if(!list.length)out+='<article>'+(reviewed===items.length?'Вся практика подтверждена. '+(staff?btn('jump','Подвести итоги','end'):'Наставник может завершить смену.'):'Работ на проверке пока нет. Осталось выполнить '+(items.length-reviewed)+'.')+'</article>'
+ if(staff)out+='<div class="row">'+btn('jump','Обратная связь','end')+btn('tab','Вопросы стажёра',3)+'</div>'
+ return out+'</section>'
+}
+function jump(id){
+ tab=1;day=s.day;render()
+ const target=document.getElementById('task-'+id)
+ if(target){target.scrollIntoView({block:'center'});target.classList.add('highlight')}
 }
 function render(){
 if(!role){main.innerHTML=header+'</header><section class="hero">'+art+'<small>Школа барного мастерства</small><h1>Академия бара</h1><p>Моя программа обучения в «Даче Аладьиной»</p></section><article class="login"><h3>Вход в кабинет</h3><form data-op="login"><label>Логин<input name="login" required autocomplete="username" autocapitalize="none"></label><label>Пароль<input type="password" name="password" required autocomplete="current-password"></label><button>Войти</button></form><small>Пилотная версия · Только тестовые данные</small></article>';return}
@@ -28,8 +73,9 @@ const tabs=[staff?'Моя группа':'Сегодня','План','База з
 let html=header+'<div class="row">'+labels[role]+btn('read','Обновить')+btn('logout','Выйти')+'</div></header><nav>'+tabs.map((t,i)=>btn('tab',t,i,i===tab?'on':'')).join('')+'</nav>'
 const active=c.plan[s.day],num=n=>String(n+1).padStart(2,'0')
 if(tab===0){
-html+='<section class="hero">'+art+'<small>'+(staff?'1 стажёр · Бармен':'Бармен · Моя адаптация')+'</small><h1>'+esc(active.title)+'</h1><p>Смена '+num(s.day)+' из 15 · '+(s.day===14?'Демонстрация':s.started?'В работе':'Ожидает начала')+'</p>'+btn('day',staff?'Посмотреть прогресс →':s.started?'Продолжить обучение →':'К программе →',s.day)+'</section><h2>'+(staff?'Стажёр · учебный профиль':'Мой прогресс')+'</h2><div class="grid"><article><small>Практика · '+done+' из '+total+'</small><h2>'+Math.round(done/total*100)+'%</h2><progress max="'+total+'" value="'+done+'"></progress></article><article><small>Ожидают проверки</small><h2>'+pending+' заданий</h2>'+btn('day',staff?'К проверке':'Мои задания',s.day)+'</article></div>'
-html+='<article><h3>Обратная связь</h3>'+Object.entries(s.feedback).map(([k,v])=>'<p>Смена '+(+k+1)+' · '+esc(v)+'</p>').join('')+(Object.keys(s.feedback).length?'':'Здесь появятся рекомендации наставника.')+'</article>'
+html+='<section class="hero">'+art+'<small>'+(staff?'1 стажёр · Бармен':'Бармен · Моя адаптация')+'</small><h1>'+esc(active.title)+'</h1><p>Смена '+num(s.day)+' из 15 · '+(s.day===14?'Демонстрация':s.started?'В работе':'Ожидает начала')+'</p>'+btn('day',staff?'Посмотреть прогресс →':s.started?'Продолжить обучение →':'К программе →',s.day)+'</section><h2>'+(staff?'Стажёр · учебный профиль':'Мой прогресс')+'</h2><div class="grid"><article><small>Практика · '+done+' из '+total+'</small><h2>'+Math.round(done/total*100)+'%</h2><progress max="'+total+'" value="'+done+'"></progress></article><article><small>Ожидают проверки</small><h2>'+pending+'</h2>'+(s.day===14?btn('tab','Аттестация',4):btn('queue',staff?'К проверке':'Мои задания'))+'</article></div>'
+html+=queue(staff)
+html+='<article id="feedback"><h3>Обратная связь</h3>'+Object.entries(s.feedback).map(([k,v])=>'<p>Смена '+(+k+1)+' · '+esc(v)+'</p>').join('')+(Object.keys(s.feedback).length?'':'Здесь появятся рекомендации наставника.')+'</article>'
 if(staff)html+='<details><summary>История работы</summary>'+s.history.slice().reverse().map(h=>'<p>'+dt(h.time)+' · '+({start:'Начало смены',finish:'Переход',review:'Проверка',submit:'Сдача',seen:'Чтение',answer:'Ответ',feedback:'Комментарий',add:'Новое задание'}[h.op]||h.op)+' '+esc(h.id)+' '+esc(historyLabels[h.context]||'')+' '+esc(h.value)+'</p>').join('')+'</details>'
 }
 if(tab===1){
@@ -44,7 +90,7 @@ if(current&&!s.started)html+=staff?'Стажёр ещё не начал смен
 let items=d.items.concat(s.extra.filter(x=>x.day===day))
 for(const x of items){
 let t=s.tasks[x.id]||{},open=current&&s.started
-html+='<article><div class="row"><h3>'+esc(x.title)+'</h3><span class="tag">'+(status[t.status]||'Не начато')+'</span></div>'
+html+='<article id="task-'+x.id+'"><div class="row"><h3>'+esc(x.title)+'</h3><span class="tag">'+(status[t.status]||'Не начато')+'</span></div>'
 if(x.points)html+='<p>'+esc(x.points)+'</p><small>Ожидаемый результат</small><p>'+esc(x.goal)+'</p><details><summary>Теория · Материал в разработке</summary><p>'+esc(x.refs)+'</p></details>'
 html+='<small>Практика</small><p>'+esc(x.task)+'</p>'
 if(t.note)html+='<p>От стажёра · '+esc(t.note)+'</p>'
@@ -54,7 +100,7 @@ if(open&&staff&&t.status==='pending')html+=form('review','Сохранить р�
 html+=btn('ask','Обсудить',x.id)+'</article>'
 }
 if(staff&&current){
-html+='<details><summary>Добавить индивидуальное задание</summary>'+form('add','Назначить')+'</details><details><summary>Итоги смены</summary>'+form('feedback','Отправить стажёру','','',s.feedback[day]||'Что получилось — \nПовторить — \nРекомендации — ')+'</details><details><summary>Служебная заметка</summary>'+form('private','Сохранить','','',s.private[day])+'</details>'
+html+='<details id="task-end"><summary>Добавить индивидуальное задание</summary>'+form('add','Назначить')+'</details><details><summary>Итоги смены</summary>'+summaryForm(day)+'</details><details><summary>Служебная заметка</summary>'+form('private','Сохранить','','',s.private[day])+'</details>'
 if(items.every(x=>s.tasks[x.id]?.status==='done'))html+=btn('finish','Завершить смену','','')
 }
 }
@@ -77,9 +123,19 @@ const hit=x=>JSON.stringify(x).toLowerCase().includes(v.toLowerCase().trim())
 document.querySelector('#results').innerHTML=c.books.map((b,i)=>hit(b)?'<article><small>'+(s.stars.includes(i)?'★ Избранное · ':'')+b.slides.length+' разделов</small><h3>'+b.title+'</h3>'+btn('book','Читать →',i)+'</article>':'').join('')+c.plan.map((d,i)=>hit(d)?btn('day',d.title,i):'').join(' ')||'Ничего не найдено'
 }
 main.oninput=e=>{if(e.target.id==='search')search(e.target.value)}
-main.onsubmit=e=>{e.preventDefault();const f=e.target;api(f.dataset.op,{...Object.fromEntries(new FormData(f)),id:f.dataset.i===''?undefined:+f.dataset.i})}
+main.onsubmit=e=>{
+ e.preventDefault()
+ const f=e.target,data=Object.fromEntries(new FormData(f))
+ if(f.dataset.op==='feedback'){
+   data.value=Array.from(f.querySelectorAll('textarea'),(el,i)=>el.value.trim()?feedbackFields[i]+' — '+el.value.trim():'').filter(Boolean).join('\n')
+   if(!data.value||data.value.length>1500)return alert('Заполните хотя бы одно поле. Общий объём — до 1500 символов.')
+ }
+ api(f.dataset.op,{...data,id:f.dataset.i===''?undefined:+f.dataset.i})
+}
 main.onclick=e=>{
 const {a,i}=e.target.dataset;if(!a)return
+if(a==='queue')return document.querySelector('#queue')?.scrollIntoView()
+if(a==='jump')return jump(i)
 if(a==='tab'){tab=+i;book=day=undefined;focusLabel=''}
 else if(a==='day'){tab=1;day=+i}
 else if(a==='book'){tab=2;book=+i}
