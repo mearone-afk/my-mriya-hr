@@ -6,13 +6,58 @@ const form=(a,t,i='',fields='',v='')=>'<form data-op="'+a+'" data-i="'+i+'">'+fi
 const historyLabels={solo:'Самостоятельно',help:'С помощью',redo:'Повторить',failed:'Не выполнено'}
 const status={done:'Подтверждено',pending:'На проверке',redo:'Доработка'}
 const dt=t=>new Date(t).toLocaleString('ru-RU')
-const header='<header><div><strong>Мрия / Академия</strong><small>Дача Аладьиной · Бар</small></div>'
+const header='<header><div><strong>Академия Ай Гастро</strong><small>Дача Аладьиной · Бар</small></div>'
+let me,deck,studentRounds,selected,flipped
+const modes={quiz:'Блиц',pairs:'Найди пару',cards:'Карточки',retry:'Работа над ошибками'}
+const explain={quiz:'Узнайте тему по фразе из урока. Пять вопросов.',pairs:'Соедините четыре темы с подходящими фразами.',cards:'Вспомните главную мысль и сверьтесь с карточкой.',retry:'Повторите темы, которые вызвали трудности.'}
+const cardBy=id=>deck.find(x=>x.id===id)
+const choice=e=>e.value==='know'?'Знаю':e.value==='repeat'?'Повторить':cardBy(e.value)?.title
+const callGame=(op,params={})=>api(op,{context:me.seq,...params})
+function score(g){
+ let n=g.events.filter(x=>x.ok).length
+ return (g.mode==='cards'?'Знаю · ':g.mode==='pairs'?'Верные пары / попытки · ':'Верно · ')+n+' / '+g.events.length
+}
+function rounds(list){
+ return list.map(g=>'<details><summary>'+modes[g.mode]+' · '+score(g)+'</summary><small>'+dt(g.start)+' · '+Math.round((g.end-g.start)/1000)+' сек.</small>'+g.events.map(e=>'<hr><small>'+dt(e.time)+'</small><p>'+esc(cardBy(e.id).hint)+'</p><b class="'+(e.ok?'right':'wrong')+'">'+esc(choice(e))+'</b>'+(!e.ok?'<p>Тема · '+esc(cardBy(e.id).title)+'</p>':'')).join('')+'</details>').join('')||'<p>Завершённых раундов пока нет.</p>'
+}
+function profileView(staff,label,done,total){
+ const name=me.name||label
+ return '<section class="identity"><div class="avatar">'+esc(name.split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase())+'</div><div><small>МОЙ ПРОФИЛЬ</small><h1>'+esc(name)+'</h1><p>'+label+' · '+role+'</p></div></section>'+
+ '<details><summary>Изменить имя</summary><form data-op="nickname"><label>Имя в учебном профиле<input name="value" maxlength="40" required value="'+esc(me.name)+'"></label><button>Сохранить</button></form></details>'+
+ '<article><small>Место работы</small><h3>Дача Аладьиной · Бар</h3>'+(staff?'':'<p>Бармен · Наставник — mentor</p><hr><small>Моя программа · Смена '+(s.day+1)+' из '+c.plan.length+'</small><h3>'+esc(c.plan[s.day].title)+'</h3><progress max="'+total+'" value="'+done+'"></progress><p>Практика · '+done+' из '+total+' подтверждено</p>'+btn('day','Открыть смену',s.day)+btn('tab','Избранное · '+s.stars.length,2))+'</article>'+
+ '<div class="row"><h2>Мои тренировки</h2>'+btn('tab','Тренажёры →',5)+'</div>'+rounds(me.rounds)
+}
+function arcade(){
+ const g=me.game
+ const back=btn('tab','← Тренажёры',5)
+ if(!g||!inRound)return '<h1>Тренажёры</h1><p>Гостеприимство и конфликтология · По материалам презентаций. Без влияния на аттестацию.</p>'+
+ (g&&!g.end?'<article><h3>'+modes[g.mode]+' · '+g.step+' из '+g.ids.length+'</h3>'+btn('resume','Продолжить','','')+btn('quit','Прервать')+'</article>':'')+
+ '<div class="grid">'+Object.keys(modes).map((m,i)=>'<article class="game g'+i+'"><div class="symbol" aria-hidden="true">'+['ϟ','⇄','▱','↻'][i]+'</div><h3>'+modes[m]+'</h3><p>'+explain[m]+'</p>'+(m==='retry'&&!me.missed.length?'<small>Пока нет ошибок</small>':g&&!g.end?'<small>Сначала завершите текущий раунд</small>':btn('play',m==='retry'?'Повторить · '+me.missed.length:'Играть →',m))+'</article>').join('')+'</div><h2>Последние раунды</h2>'+rounds(me.rounds.slice(0,3))
+ if(g.end)return back+'<article class="hero"><small>Раунд завершён</small><h1>'+score(g)+'</h1><p>'+modes[g.mode]+' · '+Math.round((g.end-g.start)/1000)+' сек.</p>'+btn('play','Ещё раунд',g.mode==='retry'&&!me.missed.length?'quiz':g.mode)+'</article>'+rounds([g])
+ let h=back+'<div class="row"><h2>'+modes[g.mode]+'</h2><b>'+g.step+' / '+g.ids.length+'</b></div><progress max="'+g.ids.length+'" value="'+g.step+'"></progress>'
+ if(g.mode==='pairs'){
+  const left=id=>!g.events.some(e=>e.id===id&&e.ok)
+  const last=g.events.at(-1)
+  return h+'<p role="status">'+(selected?'Теперь выберите фразу':last?last.ok?'Пара найдена! Выберите ещё одну тему.':'Не совпало. Выберите тему ещё раз.':'Выберите тему, затем подходящую фразу.')+'</p><div class="matches"><div>'+g.ids.filter(left).map(id=>btn('select',cardBy(id).title,id,selected===id?'':'alt')).join('')+'</div><div>'+g.options.filter(left).map(id=>btn('pair',cardBy(id).hint,id)).join('')+'</div></div>'
+ }
+ const t=cardBy(g.ids[g.step]),cards=g.mode==='cards'
+ h+='<article><small>'+esc(c.books[t.book].title)+' · '+(g.step+1)+' из '+g.ids.length+'</small><h2>'+esc(cards?t.title:t.hint)+'</h2>'
+ if(g.result)return h+'<p class="'+(g.result.ok?'right':'wrong')+'">'+(cards?choice(g.result):g.result.ok?'Верно!':'Ваш ответ · '+esc(choice(g.result)))+'</p><p>'+esc(cards?t.hint:'Тема · '+t.title)+'</p>'+btn('next',g.step+1===g.ids.length?'Итоги':'Далее →','','')+'</article>'
+ if(cards)return h+(flipped?'<p>'+esc(t.hint)+'</p>'+btn('guess','Знаю','know','')+btn('guess','Повторить','repeat'):btn('flip','Перевернуть карточку'))+'</article>'
+ return h+'<p>К какой теме относится эта фраза?</p><div class="answers">'+g.options.map(id=>btn('guess',cardBy(id).title,id)).join('')+'</div></article>'
+}
+let inRound=false
+
 async function api(op,args={}){
 if(busy)return;busy=true
 try{
 let r=await fetch('/api',{method:'POST',headers:{'X-Portal':'1','Content-Type':'application/json'},body:JSON.stringify({op,revision:s?.revision,...args})})
 let d=await r.json()
 if(d.error){alert(d.error);if(s&&d.error.startsWith('Данные'))location.reload();return}
+me=d.me;deck=d.deck;studentRounds=d.studentRounds
+if(['login','logout','quit'].includes(op))inRound=false
+if(op==='play')inRound=true
+selected=undefined;flipped=false
 role=d.role;s=d.s;c=d.content
 if(!role){tab=0;book=day=undefined;focusLabel=''}
 if(op==='finish')day=s.day
@@ -66,15 +111,17 @@ function jump(id){
  if(target){target.scrollIntoView({block:'center'});target.classList.add('highlight')}
 }
 function render(){
-if(!role){main.innerHTML=header+'</header><section class="hero">'+art+'<small>Школа барного мастерства</small><h1>Академия бара</h1><p>Моя программа обучения в «Даче Аладьиной»</p></section><article class="login"><h3>Вход в кабинет</h3><form data-op="login"><label>Логин<input name="login" required autocomplete="username" autocapitalize="none"></label><label>Пароль<input type="password" name="password" required autocomplete="current-password"></label><button>Войти</button></form><small>Пилотная версия · Только тестовые данные</small></article>';return}
+if(!role){main.innerHTML=header+'</header><section class="hero">'+art+'<small>Школа барного мастерства</small><h1>Академия Ай Гастро</h1><p>Моя программа обучения в «Даче Аладьиной»</p></section><article class="login"><h3>Вход в кабинет</h3><form data-op="login"><label>Логин<input name="login" required autocomplete="username" autocapitalize="none"></label><label>Пароль<input type="password" name="password" required autocomplete="current-password"></label><button>Войти</button></form><small>Пилотная версия · Только тестовые данные</small></article>';return}
 const staff=role!=='student',labels={student:'Стажёр',mentor:'Наставник',manager:'Руководитель'}
 const tasks=Object.values(s.tasks),done=tasks.filter(t=>t.status==='done').length,pending=tasks.filter(t=>t.status==='pending').length,total=62+s.extra.length
-const tabs=[staff?'Моя группа':'Сегодня','План','База знаний','Вопросы','Аттестация']
-let html=header+'<div class="row">'+labels[role]+btn('read','Обновить')+btn('logout','Выйти')+'</div></header><nav>'+tabs.map((t,i)=>btn('tab',t,i,i===tab?'on':'')).join('')+'</nav>'
+const tabs=[staff?'Моя группа':'Сегодня','План','База знаний','Вопросы','Аттестация','Тренажёры','Мой профиль']
+let html=header+'<div class="row">'+btn('tab',me.name||labels[role],6)+btn('read','Обновить')+btn('logout','Выйти')+'</div></header><nav>'+tabs.map((t,i)=>btn('tab',t,i,i===tab?'on':'')).join('')+'</nav>'
 const active=c.plan[s.day],num=n=>String(n+1).padStart(2,'0')
 if(tab===0){
 html+='<section class="hero">'+art+'<small>'+(staff?'1 стажёр · Бармен':'Бармен · Моя адаптация')+'</small><h1>'+esc(active.title)+'</h1><p>Смена '+num(s.day)+' из 15 · '+(s.day===14?'Демонстрация':s.started?'В работе':'Ожидает начала')+'</p>'+btn('day',staff?'Посмотреть прогресс →':s.started?'Продолжить обучение →':'К программе →',s.day)+'</section><h2>'+(staff?'Стажёр · учебный профиль':'Мой прогресс')+'</h2><div class="grid"><article><small>Практика · '+done+' из '+total+'</small><h2>'+Math.round(done/total*100)+'%</h2><progress max="'+total+'" value="'+done+'"></progress></article><article><small>Ожидают проверки</small><h2>'+pending+'</h2>'+(s.day===14?btn('tab','Аттестация',4):btn('queue',staff?'К проверке':'Мои задания'))+'</article></div>'
+html+='<article class="arcade-link row"><div><small>МИНИ-ИГРЫ</small><h3>Тренажёры</h3></div>'+btn('tab','Играть →',5,'')+'</article>'
 html+=queue(staff)
+if(staff)html+='<details><summary>Тренировки стажёра · '+studentRounds.length+'</summary>'+rounds(studentRounds)+'</details>'
 html+='<article id="feedback"><h3>Обратная связь</h3>'+Object.entries(s.feedback).map(([k,v])=>'<p>Смена '+(+k+1)+' · '+esc(v)+'</p>').join('')+(Object.keys(s.feedback).length?'':'Здесь появятся рекомендации наставника.')+'</article>'
 if(staff)html+='<details><summary>История работы</summary>'+s.history.slice().reverse().map(h=>'<p>'+dt(h.time)+' · '+({start:'Начало смены',finish:'Переход',review:'Проверка',submit:'Сдача',seen:'Чтение',answer:'Ответ',feedback:'Комментарий',add:'Новое задание'}[h.op]||h.op)+' '+esc(h.id)+' '+esc(historyLabels[h.context]||'')+' '+esc(h.value)+'</p>').join('')+'</details>'
 }
@@ -115,6 +162,8 @@ if(!staff)html+=btn('seen',s.seen.includes(book)?'Прочитано ✓':'От�
 }}
 if(tab===3)html+='<h1>Вопросы и ответы</h1>'+s.messages.map(m=>'<article><small>'+labels[m.role]+' · '+dt(m.time)+' · '+esc(m.context)+'</small><p>'+esc(m.text)+'</p></article>').join('')+form('message','Отправить','', '<label>Тема<input name="context" value="'+esc(focusLabel)+'"></label>')
 if(tab===4)html+='<h1>Итоговая аттестация</h1><span class="tag">Демонстрация · без допуска</span><p>Пять пробных заданий. Обязательные блоки требуют наполнения. Итоговый балл не рассчитывается.</p>'+c.demo.map((q,i)=>'<article><small>'+esc(q.code)+'</small><p>'+esc(q.text)+'</p>'+(staff?esc(s.answers[i]||'Нет заметок'):form('answer','Сохранить ответ',i,'',s.answers[i]))+'</article>').join('')
+if(tab===5)html+=arcade()
+if(tab===6)html+=profileView(staff,labels[role],done,total)
 main.innerHTML=html+'<p><small>Пилот · Только тестовые данные</small></p>'
 if(document.querySelector('#results'))search('')
 }
@@ -125,6 +174,7 @@ document.querySelector('#results').innerHTML=c.books.map((b,i)=>hit(b)?'<article
 main.oninput=e=>{if(e.target.id==='search')search(e.target.value)}
 main.onsubmit=e=>{
  e.preventDefault()
+ if(e.target.dataset.op==='nickname')return callGame('nickname',{value:e.target.elements.value.value})
  const f=e.target,data=Object.fromEntries(new FormData(f))
  if(f.dataset.op==='feedback'){
    data.value=Array.from(f.querySelectorAll('textarea'),(el,i)=>el.value.trim()?feedbackFields[i]+' — '+el.value.trim():'').filter(Boolean).join('\n')
@@ -134,6 +184,15 @@ main.onsubmit=e=>{
 }
 main.onclick=e=>{
 const {a,i}=e.target.dataset;if(!a)return
+if(busy)return
+if(a==='play')return callGame('play',{value:i})
+if(a==='next'||a==='quit')return callGame(a)
+if(a==='resume'){inRound=true;return render()}
+if(a==='flip'){flipped=true;return render()}
+if(a==='select'){selected=+i;return render()}
+if(a==='pair'){if(!selected)return;return callGame('guess',{id:selected,value:+i})}
+if(a==='guess')return callGame('guess',{id:me.game.ids[me.game.step],value:['know','repeat'].includes(i)?i:+i})
+if(a==='tab'){inRound=false;selected=undefined;flipped=false}
 if(a==='queue')return document.querySelector('#queue')?.scrollIntoView()
 if(a==='jump')return jump(i)
 if(a==='tab'){tab=+i;book=day=undefined;focusLabel=''}

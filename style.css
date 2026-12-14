@@ -98,3 +98,25 @@ progress::-webkit-progress-value{background:linear-gradient(90deg,#ff589f,#ffae6
 #queue .row small{overflow-wrap:anywhere}
 #queue .row button{flex:auto}
 @media(max-width:680px){nav{flex-wrap:wrap}nav button{padding:9px;font-size:14px}}
+.arcade-link,.identity,.game{background:linear-gradient(120deg,#241845,#511958);border:1px solid #884994}
+.arcade-link small,.identity small,.right{color:var(--aqua);letter-spacing:1px}
+.arcade-link h3,.identity p{margin:0}
+.identity{display:flex;align-items:center;gap:22px;border-radius:22px;padding:26px;overflow-wrap:anywhere}
+.identity h1{margin:6px 0}
+.avatar,.symbol{display:grid;place-items:center;width:78px;height:78px;flex-shrink:0;border-radius:50%;border:2px solid currentColor;color:var(--aqua);font:bold 30px system-ui;box-shadow:0 0 23px #54f5e635,inset 0 0 24px #44f7e430}
+.symbol{width:55px;height:55px;font-size:34px;margin-bottom:16px}
+.game{display:flex;flex-direction:column;align-items:flex-start;padding:24px}
+.game p{flex-grow:1}.game small{color:#ead6ff}
+.g1,.g2{background:linear-gradient(125deg,#181d3f,#143747);border-color:#27737a}
+.g1 .symbol,.g2 .symbol,.wrong{color:#ff84bb}
+.answers,.matches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.matches>div{display:grid;gap:10px}
+.matches button,.answers button{overflow-wrap:anywhere;padding:14px 10px}
+header button{overflow-wrap:anywhere}
+nav{gap:4px}
+@media(max-width:680px){
+.identity{padding:18px;gap:12px}.avatar{width:56px;height:56px;font-size:22px}
+.identity h1{font-size:26px}.answers{grid-template-columns:1fr}
+.matches button{padding:12px 6px;font-size:14px}
+nav button{font-size:13px;padding:9px 7px}
+}

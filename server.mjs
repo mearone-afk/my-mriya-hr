@@ -9,6 +9,65 @@ const db=new DatabaseSync(DATA_DIR+'/pilot.db')
 db.exec('PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS pilot(id INTEGER PRIMARY KEY, body TEXT)')
 const save=db.prepare('REPLACE INTO pilot VALUES(1,?)')
 const load=()=>JSON.parse(db.prepare('SELECT body FROM pilot WHERE id=1').get()?.body||'null')||{day:0,started:false,tasks:{},messages:[],history:[],stars:[],seen:[],notes:{},answers:{},extra:[],feedback:{},private:{},revision:0}
+// Practice uses only source slide titles and their accompanying statements.
+const deck=content.books.flatMap((book,b)=>
+ book.slides.flatMap(({lines},i)=>{
+  if(!(b===0?i>=2&&i<=13:[3,5,6,8,10,13,14,15,16].includes(i)))return []
+  return [{id:b*100+i,title:lines[1],hint:lines[2],book:b}]
+ }))
+const pick=id=>deck.find(x=>x.id===id)
+const publicContent=structuredClone(content)
+publicContent.books[0].slides=publicContent.books[0].slides.filter(x=>x.lines[1]!=='Ключ к заданиям')
+db.exec('CREATE TABLE IF NOT EXISTS profiles(role TEXT PRIMARY KEY, body TEXT)')
+function profile(role){
+ return JSON.parse(db.prepare('SELECT body FROM profiles WHERE role=?').get(role)?.body||'null')||{name:'',rounds:[],missed:[],seq:0}
+}
+function shuffle(a){
+ const out=[...a]
+ for(let i=out.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));[out[i],out[j]]=[out[j],out[i]]
+ }
+ return out
+}
+function practice(p,op,id,value,now){
+ if(op==='nickname'){
+  check(typeof value==='string'&&value.trim().length>0&&value.length<=40)
+  p.name=value.trim();return
+ }
+ if(op==='play'){
+  check(['quiz','pairs','cards','retry'].includes(value))
+  const ids=shuffle(value==='retry'?p.missed:deck.map(x=>x.id)).slice(0,value==='pairs'?4:5)
+  check(ids.length)
+  p.game={mode:value,start:now,ids,options:shuffle(ids),events:[],step:0}
+ }else{
+  const g=p.game
+  check(g&&!g.end)
+  if(op==='quit'){delete p.game;return}
+  if(op==='next'){check(g.result);delete g.result;g.step++}
+  else{
+   check(op==='guess'&&!g.result)
+   const pair=g.mode==='pairs',card=g.mode==='cards'
+   check(g.ids.includes(id)&&(pair?!g.events.some(e=>e.id===id&&e.ok):id===g.ids[g.step]))
+   check(card?['know','repeat'].includes(value):g.options.includes(value))
+   if(pair)check(!g.events.some(e=>e.ok&&e.id===value))
+   const ok=card?value==='know':value===id
+   const event={id,value,ok,time:now}
+   g.events.push(event)
+   if(!ok&&!p.missed.includes(id))p.missed.push(id)
+   if(ok&&g.mode!=='pairs')p.missed=p.missed.filter(x=>x!==id)
+   if(pair){if(ok)g.step++}
+   else g.result=event
+  }
+  if(g.step===g.ids.length){
+   g.end=now;p.rounds.unshift(g);p.rounds.length=Math.min(100,p.rounds.length)
+  }
+ }
+ const g=p.game
+ if(!g.end&&g.mode!=='pairs'&&!g.result){
+  const answer=g.ids[g.step]
+  g.options=shuffle([answer,...shuffle(deck.filter(t=>t.id!==answer&&t.book===pick(answer).book)).slice(0,3).map(t=>t.id)])
+ }
+}
 const sessions=new Map(), failures=new Map()
 const files={'/':['index.html','text/html'],'/app.js':['app.js','text/javascript'],'/style.css':['style.css','text/css']}
 const deny=(msg='Нет доступа')=>{throw Error(msg)}
@@ -46,7 +105,13 @@ const role=auth.role,staff=role==='mentor'||role==='manager',s=load()
 const items=[...content.plan[s.day].items,...s.extra.filter(x=>x.day===s.day)]
 const text=()=>{check(typeof value==='string'&&value.trim()&&value.length<=1500,'Введите текст до 1500 символов');return value.trim()}
 const isTask=()=>check(s.day<14&&items.some(x=>x.id===id)&&s.started)
-if(!['login','read'].includes(op)){
+const me=profile(role)
+if(['play','guess','next','quit','nickname'].includes(op)){
+ check(context===me.seq,'Данные обновились. Обновите страницу.')
+ practice(me,op,id,value,now)
+ me.seq++
+ db.prepare('REPLACE INTO profiles VALUES(?,?)').run(role,JSON.stringify(me))
+}else if(!['login','read'].includes(op)){
 check(revision===s.revision,'Данные обновились. Обновите страницу.')
 const t=s.tasks[id]||{}
 switch(op){
@@ -67,7 +132,7 @@ if(!['note','star','private','message'].includes(op))s.history.push({op,role,id,
 save.run(JSON.stringify(s))
 }
 if(!staff){delete s.private;delete s.history}else delete s.notes
-send({role,s,content})
+send({role,s,content:staff?content:publicContent,me,deck,studentRounds:staff?profile('student').rounds:undefined})
 }catch(e){send({error:['Нет доступа','Введите текст до 1500 символов','Проверьте логин и пароль','Повторите через минуту','Данные обновились. Обновите страницу.','Проверьте все задания'].includes(e.message)?e.message:'Ошибка запроса'},400)}
 })
 server.listen(+PORT,process.env.LOCAL?'127.0.0.1':'0.0.0.0')
