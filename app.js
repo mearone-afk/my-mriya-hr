@@ -1,5 +1,5 @@
 const main=document.querySelector('main'),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-let role,s,c,tab=0,day,book,focusLabel='',busy=false
+let account,target,students,reports,role,s,c,tab=0,day,book,focusLabel='',busy=false
 const art='<svg viewBox="0 0 310 300" fill="none" stroke="#e5c28a" stroke-width="1.6"><circle cx="158" cy="144" r="127" stroke-opacity=".35"/><circle cx="158" cy="144" r="118" stroke-dasharray="1 5"/><path d="M56 98Q158 212 260 98Z" fill="#285344"/><path d="M74 116Q158 197 242 116Z" fill="#bd7745"/><ellipse cx="158" cy="98" rx="102" ry="9"/><path d="M156 155V220Q153 235 112 239Q158 247 204 239Q163 235 160 220V155M85 100Q145 89 146 40Q92 45 85 100M86 100L136 52M102 84L105 60M111 75L134 73M203 114L249 39M219 87Q196 45 237 27Q248 58 219 87M220 88Q255 84 268 57Q230 55 220 88"/><circle cx="187" cy="92" r="28" fill="#dc9553"/><circle cx="187" cy="92" r="23"/><path d="M187 69V115M164 92H210M171 76L203 108M171 108L203 76M50 158v30m-15-15h30M248 167v22m-11-11h22"/></svg>'
 const btn=(a,t,i='',style='alt')=>'<button type="button" class="'+style+'" data-a="'+a+'" data-i="'+i+'">'+esc(t)+'</button>'
 const form=(a,t,i='',fields='',v='')=>'<form data-op="'+a+'" data-i="'+i+'">'+fields+'<textarea name="value" maxlength="1500" placeholder="Комментарий или ответ">'+esc(v)+'</textarea><button>'+t+'</button></form>'
@@ -22,7 +22,7 @@ function rounds(list){
 }
 function profileView(staff,label,done,total){
  const name=me.name||label
- return '<section class="identity"><div class="avatar">'+esc(name.split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase())+'</div><div><small>МОЙ ПРОФИЛЬ</small><h1>'+esc(name)+'</h1><p>'+label+' · '+role+'</p></div></section>'+
+ return '<section class="identity"><div class="avatar">'+esc(name.split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase())+'</div><div><small>МОЙ ПРОФИЛЬ</small><h1>'+esc(name)+'</h1><p>'+label+' · '+esc(account)+'</p></div></section>'+
  '<details><summary>Изменить имя</summary><form data-op="nickname"><label>Имя в учебном профиле<input name="value" maxlength="40" required value="'+esc(me.name)+'"></label><button>Сохранить</button></form></details>'+
  '<article><small>Место работы</small><h3>Дача Аладьиной · Бар</h3>'+(staff?'':'<p>Бармен · Наставник — mentor</p><hr><small>Моя программа · Смена '+(s.day+1)+' из '+c.plan.length+'</small><h3>'+esc(c.plan[s.day].title)+'</h3><progress max="'+total+'" value="'+done+'"></progress><p>Практика · '+done+' из '+total+' подтверждено</p>'+btn('day','Открыть смену',s.day)+btn('tab','Избранное · '+s.stars.length,2))+'</article>'+
  '<div class="row"><h2>Мои тренировки</h2>'+btn('tab','Тренажёры →',5)+'</div>'+rounds(me.rounds)
@@ -51,13 +51,15 @@ let inRound=false
 async function api(op,args={}){
 if(busy)return;busy=true
 try{
-let r=await fetch('/api',{method:'POST',headers:{'X-Portal':'1','Content-Type':'application/json'},body:JSON.stringify({op,revision:s?.revision,...args})})
+let r=await fetch('/api',{method:'POST',headers:{'X-Portal':'1','Content-Type':'application/json'},body:JSON.stringify({op,revision:s?.revision,target,...args})})
 let d=await r.json()
 if(d.error){alert(d.error);if(s&&d.error.startsWith('Данные'))location.reload();return}
 me=d.me;deck=d.deck;studentRounds=d.studentRounds
 if(['login','logout','quit'].includes(op))inRound=false
 if(op==='play')inRound=true
 selected=undefined;flipped=false
+account=d.account;target=d.target;students=d.students;reports=d.reports
+if(op==='switch'){tab=0;day=book=undefined;focusLabel=''}
 role=d.role;s=d.s;c=d.content
 if(!role){tab=0;book=day=undefined;focusLabel=''}
 if(op==='finish')day=s.day
@@ -115,10 +117,12 @@ if(!role){main.innerHTML=header+'</header><section class="hero">'+art+'<small>Ш
 const staff=role!=='student',labels={student:'Стажёр',mentor:'Наставник',manager:'Руководитель'}
 const tasks=Object.values(s.tasks),done=tasks.filter(t=>t.status==='done').length,pending=tasks.filter(t=>t.status==='pending').length,total=62+s.extra.length
 const tabs=[staff?'Моя группа':'Сегодня','План','База знаний','Вопросы','Аттестация','Тренажёры','Мой профиль']
+if(role!=='mentor')tabs.push('Отзывы')
 let html=header+'<div class="row">'+btn('tab',me.name||labels[role],6)+btn('read','Обновить')+btn('logout','Выйти')+'</div></header><nav>'+tabs.map((t,i)=>btn('tab',t,i,i===tab?'on':'')).join('')+'</nav>'
+if(staff&&students.length>1&&tab<5)html+='<label>Открыт профиль стажёра<select id="trainee">'+students.map(k=>'<option '+(k===target?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select></label>'
 const active=c.plan[s.day],num=n=>String(n+1).padStart(2,'0')
 if(tab===0){
-html+='<section class="hero">'+art+'<small>'+(staff?'1 стажёр · Бармен':'Бармен · Моя адаптация')+'</small><h1>'+esc(active.title)+'</h1><p>Смена '+num(s.day)+' из 15 · '+(s.day===14?'Демонстрация':s.started?'В работе':'Ожидает начала')+'</p>'+btn('day',staff?'Посмотреть прогресс →':s.started?'Продолжить обучение →':'К программе →',s.day)+'</section><h2>'+(staff?'Стажёр · учебный профиль':'Мой прогресс')+'</h2><div class="grid"><article><small>Практика · '+done+' из '+total+'</small><h2>'+Math.round(done/total*100)+'%</h2><progress max="'+total+'" value="'+done+'"></progress></article><article><small>Ожидают проверки</small><h2>'+pending+'</h2>'+(s.day===14?btn('tab','Аттестация',4):btn('queue',staff?'К проверке':'Мои задания'))+'</article></div>'
+html+='<section class="hero">'+art+'<small>'+(staff?target+' · Бармен':'Бармен · Моя адаптация')+'</small><h1>'+esc(active.title)+'</h1><p>Смена '+num(s.day)+' из 15 · '+(s.day===14?'Демонстрация':s.started?'В работе':'Ожидает начала')+'</p>'+btn('day',staff?'Посмотреть прогресс →':s.started?'Продолжить обучение →':'К программе →',s.day)+'</section><h2>'+(staff?'Стажёр · учебный профиль':'Мой прогресс')+'</h2><div class="grid"><article><small>Практика · '+done+' из '+total+'</small><h2>'+Math.round(done/total*100)+'%</h2><progress max="'+total+'" value="'+done+'"></progress></article><article><small>Ожидают проверки</small><h2>'+pending+'</h2>'+(s.day===14?btn('tab','Аттестация',4):btn('queue',staff?'К проверке':'Мои задания'))+'</article></div>'
 html+='<article class="arcade-link row"><div><small>МИНИ-ИГРЫ</small><h3>Тренажёры</h3></div>'+btn('tab','Играть →',5,'')+'</article>'
 html+=queue(staff)
 if(staff)html+='<details><summary>Тренировки стажёра · '+studentRounds.length+'</summary>'+rounds(studentRounds)+'</details>'
@@ -163,6 +167,7 @@ if(!staff)html+=btn('seen',s.seen.includes(book)?'Прочитано ✓':'От�
 if(tab===3)html+='<h1>Вопросы и ответы</h1>'+s.messages.map(m=>'<article><small>'+labels[m.role]+' · '+dt(m.time)+' · '+esc(m.context)+'</small><p>'+esc(m.text)+'</p></article>').join('')+form('message','Отправить','', '<label>Тема<input name="context" value="'+esc(focusLabel)+'"></label>')
 if(tab===4)html+='<h1>Итоговая аттестация</h1><span class="tag">Демонстрация · без допуска</span><p>Пять пробных заданий. Обязательные блоки требуют наполнения. Итоговый балл не рассчитывается.</p>'+c.demo.map((q,i)=>'<article><small>'+esc(q.code)+'</small><p>'+esc(q.text)+'</p>'+(staff?esc(s.answers[i]||'Нет заметок'):form('answer','Сохранить ответ',i,'',s.answers[i]))+'</article>').join('')
 if(tab===5)html+=arcade()
+if(tab===7)html+='<h1>Отзывы о портале</h1>'+(staff?'<p>Все тестовые профили · '+reports.length+'</p>':'<article><h3>Как прошло тестирование?</h3><p>Что удобно, где возникли сложности и что стоит добавить? Отзыв увидит руководитель вместе с вашим логином.</p>'+form('report','Отправить отзыв')+'</article>')+reports.map(r=>'<article><small>'+esc(r.author)+' · '+dt(r.created)+'</small><p>'+esc(r.body)+'</p></article>').join('')
 if(tab===6)html+=profileView(staff,labels[role],done,total)
 main.innerHTML=html+'<p><small>Пилот · Только тестовые данные</small></p>'
 if(document.querySelector('#results'))search('')
@@ -171,6 +176,7 @@ function search(v){
 const hit=x=>JSON.stringify(x).toLowerCase().includes(v.toLowerCase().trim())
 document.querySelector('#results').innerHTML=c.books.map((b,i)=>hit(b)?'<article><small>'+(s.stars.includes(i)?'★ Избранное · ':'')+b.slides.length+' разделов</small><h3>'+b.title+'</h3>'+btn('book','Читать →',i)+'</article>':'').join('')+c.plan.map((d,i)=>hit(d)?btn('day',d.title,i):'').join(' ')||'Ничего не найдено'
 }
+main.onchange=e=>{if(e.target.id==='trainee')api('switch',{value:e.target.value})}
 main.oninput=e=>{if(e.target.id==='search')search(e.target.value)}
 main.onsubmit=e=>{
  e.preventDefault()

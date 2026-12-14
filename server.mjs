@@ -3,12 +3,14 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
 const {PORT=8080,DATA_DIR='.local',ACCESS}=process.env
-const keys=JSON.parse(ACCESS), content=JSON.parse(readFileSync('portal.json'))
+const keys={...JSON.parse(ACCESS),...JSON.parse(process.env.TEST_ACCESS||'{}')}, content=JSON.parse(readFileSync('portal.json'))
 mkdirSync(DATA_DIR,{recursive:true})
 const db=new DatabaseSync(DATA_DIR+'/pilot.db')
 db.exec('PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS pilot(id INTEGER PRIMARY KEY, body TEXT)')
-const save=db.prepare('REPLACE INTO pilot VALUES(1,?)')
-const load=()=>JSON.parse(db.prepare('SELECT body FROM pilot WHERE id=1').get()?.body||'null')||{day:0,started:false,tasks:{},messages:[],history:[],stars:[],seen:[],notes:{},answers:{},extra:[],feedback:{},private:{},revision:0}
+const students=['student','test1','test2','test3'].filter(k=>Object.hasOwn(keys,k))
+db.exec('CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, author TEXT, body TEXT, created INTEGER)')
+const save=db.prepare('REPLACE INTO pilot VALUES(?,?)')
+const load=slot=>JSON.parse(db.prepare('SELECT body FROM pilot WHERE id=?').get(slot)?.body||'null')||{day:0,started:false,tasks:{},messages:[],history:[],stars:[],seen:[],notes:{},answers:{},extra:[],feedback:{},private:{},revision:0}
 // Practice uses only source slide titles and their accompanying statements.
 const deck=content.books.flatMap((book,b)=>
  book.slides.flatMap(({lines},i)=>{
@@ -83,7 +85,7 @@ if(req.method==='GET'&&Object.hasOwn(files,path)){let [file,type]=files[path];re
 if(path==='/health')return send({ok:true})
 check(path==='/api'&&req.method==='POST'&&req.headers['x-portal']==='1')
 let raw='';req.setEncoding('utf8');for await(const chunk of req){raw+=chunk;check(raw.length<12000)}
-const {op,id,value,login,password,revision,context}=JSON.parse(raw)
+const {op,id,value,login,password,revision,context,target:expected}=JSON.parse(raw)
 const now=Date.now(), sid=req.headers.cookie?.match(/(?:^|; *)hr=([a-f0-9]+)/)?.[1]
 let auth=sessions.get(sid)
 if(op==='login'){
@@ -101,17 +103,26 @@ res.setHeader('Set-Cookie','hr='+token+'; HttpOnly; SameSite=Strict; Path=/; Max
 }
 if(op==='logout'){sessions.delete(sid);return send({})}
 if(!auth||auth.until<now)return send({},401)
-const role=auth.role,staff=role==='mentor'||role==='manager',s=load()
+const account=auth.role,staff=account==='mentor'||account==='manager',role=staff?account:'student'
+if(op==='switch'){check(staff&&students.includes(value));auth.target=value}
+const target=staff?(auth.target||'student'):account
+check(students.includes(target))
+if(staff&&!['login','read','switch'].includes(op))check(expected===target,'Данные обновились. Обновите страницу.')
+const slot=1+['student','test1','test2','test3'].indexOf(target),s=load(slot)
 const items=[...content.plan[s.day].items,...s.extra.filter(x=>x.day===s.day)]
 const text=()=>{check(typeof value==='string'&&value.trim()&&value.length<=1500,'Введите текст до 1500 символов');return value.trim()}
 const isTask=()=>check(s.day<14&&items.some(x=>x.id===id)&&s.started)
-const me=profile(role)
+const me=profile(account)
+if(op==='report'){
+ check(!staff)
+ db.prepare('INSERT INTO reports(author,body,created) VALUES(?,?,?)').run(account,text(),now)
+}else 
 if(['play','guess','next','quit','nickname'].includes(op)){
  check(context===me.seq,'Данные обновились. Обновите страницу.')
  practice(me,op,id,value,now)
  me.seq++
- db.prepare('REPLACE INTO profiles VALUES(?,?)').run(role,JSON.stringify(me))
-}else if(!['login','read'].includes(op)){
+ db.prepare('REPLACE INTO profiles VALUES(?,?)').run(account,JSON.stringify(me))
+}else if(!['login','read','switch'].includes(op)){
 check(revision===s.revision,'Данные обновились. Обновите страницу.')
 const t=s.tasks[id]||{}
 switch(op){
@@ -129,10 +140,11 @@ default:deny()
 }
 s.revision++
 if(!['note','star','private','message'].includes(op))s.history.push({op,role,id,context,value,time:now,day:s.day})
-save.run(JSON.stringify(s))
+save.run(slot,JSON.stringify(s))
 }
 if(!staff){delete s.private;delete s.history}else delete s.notes
-send({role,s,content:staff?content:publicContent,me,deck,studentRounds:staff?profile('student').rounds:undefined})
+const reports=account==='manager'?db.prepare('SELECT * FROM reports ORDER BY id DESC').all():db.prepare('SELECT * FROM reports WHERE author=? ORDER BY id DESC').all(account)
+send({account,target,students:staff?students:undefined,reports,role,s,content:staff?content:publicContent,me,deck,studentRounds:staff?profile(target).rounds:undefined})
 }catch(e){send({error:['Нет доступа','Введите текст до 1500 символов','Проверьте логин и пароль','Повторите через минуту','Данные обновились. Обновите страницу.','Проверьте все задания'].includes(e.message)?e.message:'Ошибка запроса'},400)}
 })
 server.listen(+PORT,process.env.LOCAL?'127.0.0.1':'0.0.0.0')
