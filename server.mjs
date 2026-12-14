@@ -3,7 +3,19 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
 const {PORT=8080,DATA_DIR='.local',ACCESS}=process.env
-const keys={...JSON.parse(ACCESS),...JSON.parse(process.env.TEST_ACCESS||'{}')}, content=JSON.parse(readFileSync('portal.json'))
+const content=JSON.parse(readFileSync('portal.json'))
+function readAccounts(){
+ try{
+  const keys=process.env.LOCAL
+   ? {...JSON.parse(ACCESS),...JSON.parse(process.env.TEST_ACCESS||'{}')}
+   : JSON.parse(readFileSync(DATA_DIR+'/pilot-access.json','utf8'))
+  if(!keys.student||!keys.manager||Object.entries(keys).some(([k,v])=>
+   !/^(student|mentor|manager|test[1-3])$/.test(k)||!Array.isArray(v)||v.length!==2||
+   !/^[a-f0-9]{32}$/.test(v[0])||!/^[a-f0-9]{64}$/.test(v[1])))throw Error()
+  return keys
+ }catch{throw Error('Missing or invalid account configuration')}
+}
+const keys=readAccounts()
 mkdirSync(DATA_DIR,{recursive:true})
 const db=new DatabaseSync(DATA_DIR+'/pilot.db')
 db.exec('PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS pilot(id INTEGER PRIMARY KEY, body TEXT)')
